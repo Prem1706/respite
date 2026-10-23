@@ -38,7 +38,7 @@ var (
 )
 
 type entry struct {
-	val      any   // []byte for a string, *zset.ZSet for a sorted set
+	val      any   // []byte for a string, *zset.ZSet for a sorted set, map[string][]byte for a hash
 	expireAt int64 // Unix milliseconds; 0 means the key never expires
 }
 
@@ -47,8 +47,9 @@ func (e entry) expired(now int64) bool { return e.expireAt != 0 && e.expireAt <=
 // Store is safe for concurrent use. String values are never modified in
 // place; a write always stores a new slice. That means a []byte handed out by
 // Get stays valid after the lock is released, even if the key is
-// overwritten. Sorted sets are modified in place, so they are only ever
-// touched inside UpdateZSet and ReadZSet, with the lock held.
+// overwritten. Sorted sets and hashes are modified in place, so they are
+// only ever touched inside UpdateZSet/ReadZSet and UpdateHash/ReadHash, with
+// the lock held.
 type Store struct {
 	mu       sync.RWMutex
 	data     map[string]entry
@@ -155,16 +156,19 @@ func (s *Store) Get(key string) ([]byte, bool, error) {
 	return b, true, nil
 }
 
-// Type returns "string", "zset", or "none" if the key doesn't exist.
+// Type returns "string", "zset", "hash", or "none" if the key doesn't exist.
 func (s *Store) Type(key string) string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	e, ok := s.lookup(key, s.now())
-	switch {
-	case !ok:
+	if !ok {
 		return "none"
-	case isZSet(e.val):
+	}
+	switch e.val.(type) {
+	case *zset.ZSet:
 		return "zset"
+	case map[string][]byte:
+		return "hash"
 	default:
 		return "string"
 	}
@@ -327,6 +331,57 @@ func (s *Store) ReadZSet(key string, fn func(z *zset.ZSet)) error {
 	return nil
 }
 
+// UpdateHash runs fn on the hash at key with the write lock held. It works
+// like UpdateZSet: a missing key is only created when create is true, and a
+// hash left empty is deleted.
+//
+// Field values follow the same rule as strings: replace them with a new
+// slice, never modify one in place, so a value read out stays valid.
+func (s *Store) UpdateHash(key string, create bool, fn func(h map[string][]byte)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.lookupWrite(key, s.now())
+	if ok && !isHash(e.val) {
+		return ErrWrongType
+	}
+	if !ok {
+		if !create {
+			return nil
+		}
+		e = entry{val: make(map[string][]byte)}
+	}
+	h := e.val.(map[string][]byte)
+	fn(h)
+	if len(h) == 0 {
+		s.remove(key)
+	} else {
+		s.put(key, e)
+	}
+	return nil
+}
+
+// ReadHash runs fn on the hash at key with the read lock held. fn is not
+// called if the key doesn't exist, and must not modify h.
+func (s *Store) ReadHash(key string, fn func(h map[string][]byte)) error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	e, ok := s.lookup(key, s.now())
+	if !ok {
+		return nil
+	}
+	h, isH := e.val.(map[string][]byte)
+	if !isH {
+		return ErrWrongType
+	}
+	fn(h)
+	return nil
+}
+
+func isHash(v any) bool {
+	_, ok := v.(map[string][]byte)
+	return ok
+}
+
 // Persist removes key's expiry and reports whether it had one.
 func (s *Store) Persist(key string) bool {
 	s.mu.Lock()
@@ -358,7 +413,7 @@ func (s *Store) TTL(key string) int64 {
 }
 
 // Dump calls emit with commands that rebuild the current keyspace from
-// empty: a SET or ZADD per key, then PEXPIREAT for keys with a TTL. A new
+// empty: a SET, ZADD or HSET per key, then PEXPIREAT for keys with a TTL. A new
 // follower receives this as its starting snapshot. Expired keys are skipped.
 func (s *Store) Dump(emit func(args ...[]byte)) {
 	s.mu.RLock()
@@ -376,6 +431,12 @@ func (s *Store) Dump(emit func(args ...[]byte)) {
 			args := [][]byte{[]byte("ZADD"), key}
 			for _, m := range v.All() {
 				args = append(args, []byte(zset.FormatScore(m.Score)), []byte(m.Name))
+			}
+			emit(args...)
+		case map[string][]byte:
+			args := [][]byte{[]byte("HSET"), key}
+			for f, val := range v {
+				args = append(args, []byte(f), val)
 			}
 			emit(args...)
 		}

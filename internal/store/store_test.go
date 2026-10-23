@@ -286,3 +286,21 @@ func TestEmptyZSetIsDeleted(t *testing.T) {
 		t.Fatal("create=false must not create a key")
 	}
 }
+
+func TestHashes(t *testing.T) {
+	s, _ := newTestStore()
+	s.UpdateHash("h", true, func(h map[string][]byte) { h["f"] = []byte("v") })
+	if s.Type("h") != "hash" {
+		t.Fatalf("got type %q", s.Type("h"))
+	}
+	if _, _, err := s.Get("h"); err != ErrWrongType {
+		t.Fatalf("GET on a hash: got %v", err)
+	}
+	if err := s.UpdateZSet("h", true, func(*zset.ZSet) {}); err != ErrWrongType {
+		t.Fatalf("ZADD on a hash: got %v", err)
+	}
+	s.UpdateHash("h", false, func(h map[string][]byte) { delete(h, "f") })
+	if s.Exists("h") != 0 {
+		t.Fatal("an empty hash should not exist")
+	}
+}

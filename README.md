@@ -27,6 +27,7 @@ $ redis-cli -p 6380 SET x 1
 | Strings | `GET` `SET` (with `NX` `XX` `EX` `PX` `EXAT` `PXAT` `KEEPTTL`) `MGET` `MSET` `DEL` `EXISTS` `TYPE` |
 | Counters | `INCR` `DECR` `INCRBY` `DECRBY` (overflow-checked) |
 | Sorted sets | `ZADD` (with `NX` `XX` `CH`) `ZINCRBY` `ZREM` `ZSCORE` `ZCARD` `ZRANK` `ZREVRANK` `ZRANGE` `ZREVRANGE` `ZRANGEBYSCORE` (with `LIMIT`) `ZCOUNT` |
+| Hashes | `HSET` `HGET` `HDEL` `HGETALL` `HLEN` `HEXISTS` `HINCRBY` (overflow-checked) |
 | Expiry | `EXPIRE` `PEXPIRE` `EXPIREAT` `PEXPIREAT` `TTL` `PTTL` `PERSIST` |
 | Keyspace | `KEYS` (Redis glob patterns) `DBSIZE` `FLUSHALL` |
 | Pub/sub | `SUBSCRIBE` `UNSUBSCRIBE` `PUBLISH` |
@@ -186,4 +187,4 @@ Flags:
 - **Failover.** If the leader dies, a follower has to be promoted by hand. Automatic failover needs leader election, as in Redis Sentinel or Raft.
 - **Followers forget their position on restart.** A restarted follower always does a full resync, because it doesn't save the leader's replication id and offset to disk.
 - **Interoperability.** Respite followers can only follow a Respite leader: the snapshot is a list of commands, not Redis' RDB format.
-- Lists, hashes and sets are not implemented, and there is one database, no auth, no transactions and no client-side caching (the RESP3 feature where the server tells clients when cached keys change).
+- Lists and sets are not implemented, and there is one database, no auth, no transactions and no client-side caching (the RESP3 feature where the server tells clients when cached keys change).
