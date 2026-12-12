@@ -1,10 +1,10 @@
 # Respite
 
-Respite is a key-value server written in Go. You can use `redis-cli` to store strings, increment counters, query sorted sets and subscribe to channels. It speaks RESP2 and RESP3 and implements a [subset of Redis commands](docs/commands.md).
+Respite is a key-value server written in Go. It speaks RESP2 and RESP3 and supports a [subset of Redis commands](docs/commands.md). You can try it with `redis-cli`.
 
 ## Does the leaderboard survive a restart?
 
-Start a server from the repository root with Go 1.22 or later. Use a fresh file for this example.
+You’ll need Go 1.22 or later and `redis-cli`. From the repository root, start Respite with a fresh append-only file (AOF).
 
 ```sh
 go run ./cmd/respite -addr 127.0.0.1:6379 -aof demo.aof
@@ -22,15 +22,15 @@ $ redis-cli -p 6379 ZREVRANGE leaderboard 0 1 WITHSCORES
 4) "200"
 ```
 
-Stop the server with Ctrl-C, restart it with the same file and repeat the range query. Carol and Bob should still lead the table.
+Stop Respite with Ctrl-C, then run the same server command again. Repeat the `ZREVRANGE` query without running `ZADD`. You should see Carol and Bob with the same scores.
 
-Respite rebuilds the sorted set by replaying the append-only file. Order matters here. In an earlier version, two clients updating the same player’s score could leave the leaderboard showing a different result after restart. The store and log each had a lock, but a second write could slip between the update and the log entry.
+Respite rebuilds the leaderboard by replaying the log in order. An early bug showed why that order matters. Two clients could run `SET k a` and then `SET k b`, but the server could log the writes in reverse order. A client reading `k` would see `b` before a restart and `a` afterwards.
 
-[The replay notes](docs/aof-replay.md) walk through that sequence and a counter that could lose its expiry during recovery.
+The [replay notes](docs/aof-replay.md) show how that happened despite both the store and the log having locks, and how the regression test catches it.
 
 ## Read from a follower
 
-Stop the standalone server first. `make cluster` starts a leader, two read-only followers, Prometheus and Grafana. Docker Compose uses a separate data volume, so the leaderboard from the first example stays in `demo.aof`.
+Stop the standalone server first. With Docker Compose installed, run `make cluster`. This starts a leader, two read-only followers, Prometheus and Grafana. Docker Compose uses a separate data volume, so the leaderboard from the first example stays in `demo.aof`.
 
 ```sh
 redis-cli -p 6379 SET greeting hello
@@ -46,7 +46,7 @@ Open [Grafana](http://localhost:3000) to see follower lag and command latency. S
 
 ## Testing and limits
 
-`make test` runs Go vet and the race-enabled tests. The [crash test](cmd/respite/crash_test.go) kills the server process and checks acknowledged increments after restart. The operating system stays up throughout.
+`make test` runs Go vet and the race-enabled tests. The [crash test](cmd/respite/crash_test.go) kills the server process and checks acknowledged increments after restart. The operating system stays up, so this test can’t tell you what survives a power cut.
 
 Use a trusted local environment. There’s no authentication or automatic failover, and the server never compacts the log. Followers use Respite’s own snapshot format.
 
