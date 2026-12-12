@@ -1,15 +1,6 @@
-// Package server accepts TCP connections and runs Redis commands against the
-// store.
-//
-// Concurrency model: one goroutine per connection, all sharing one Store
-// behind a read/write mutex. Real Redis runs every command on a single
-// thread instead. Here, reads (GET, EXISTS, TTL) can run in parallel across
-// CPU cores, while writes take turns.
-//
-// Write commands also hold Server.writeMu from the moment they touch the
-// store until their entry is in the log. Without it, two clients setting the
-// same key at once could be applied in one order and logged in the other,
-// and a restart would bring back the wrong value.
+// Package server runs one goroutine per TCP connection. Writers hold
+// writeMu across both the store update and the log append so replay
+// observes the same order as the live store.
 package server
 
 import (

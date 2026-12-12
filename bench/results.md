@@ -1,3 +1,9 @@
+# Original benchmark runs
+
+`make bench` runs Redis and Respite at the same time on one machine. Both servers and both load generators compete for CPU time, so these figures describe that particular run. They cannot isolate the effect of Respite’s locking strategy.
+
+The tables show throughput and latency at pipeline depths 1 and 16. The second run enables the append-only file on both servers with background syncing.
+
 Requests: 500000, clients: 50, AOF: 0, CPU: Apple M2
 
 | Command | Pipeline | Redis ops/s | Respite ops/s | Respite vs Redis | Redis p50 / p99 ms | Respite p50 / p99 ms |

@@ -7,15 +7,8 @@ import (
 	"strings"
 )
 
-// Writer encodes replies into a buffer. Nothing reaches the socket until
-// Flush, which lets the server answer a batch of pipelined commands with a
-// single write system call.
-//
-// Replies are encoded in RESP2 unless the client switched to RESP3 with
-// HELLO 3. RESP3 adds types RESP2 lacks: a real null, maps, doubles and
-// "push" messages that aren't replies to a command (used for pub/sub). The
-// methods for those types fall back to their RESP2 encoding, so command
-// handlers don't need to care which version a client speaks.
+// Writer batches small replies. A full buffer can write to the connection
+// before Flush. Proto selects RESP2 or RESP3 for the current connection.
 type Writer struct {
 	bw      *bufio.Writer
 	scratch []byte

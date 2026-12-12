@@ -63,9 +63,7 @@ func (c *client) serve() {
 
 		c.wmu.Lock()
 		c.s.dispatch(c, args)
-		// Pipelining: if the client has already sent more commands, run
-		// them first and send all the replies in one write. Before replies
-		// go out, make sure the writes they acknowledge are in the AOF.
+		// Delay the explicit flush while more input is buffered.
 		if c.r.Buffered() == 0 {
 			if c.dirty {
 				if err := c.s.aof.Flush(); err != nil {

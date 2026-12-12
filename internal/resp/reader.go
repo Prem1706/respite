@@ -50,9 +50,7 @@ func (r *Reader) ReadBulk() ([]byte, error) {
 	return b, unexpected(err)
 }
 
-// Buffered returns how many bytes have been received but not parsed yet. If
-// it is non-zero the client has pipelined more commands, so the server can
-// hold its replies back and send them all in one write.
+// Buffered counts unread bytes, which may include a partial command.
 func (r *Reader) Buffered() int { return r.br.Buffered() }
 
 // ReadCommand reads one command. It returns (nil, nil) for an empty command,

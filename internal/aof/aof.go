@@ -2,13 +2,8 @@
 // data is appended to a log in RESP format, and on startup the log is
 // replayed to rebuild the keyspace.
 //
-// Writing a file and making it durable are separate steps. A write only
-// hands the bytes to the operating system; they aren't safe from a power cut
-// until fsync. The fsync policy chooses the trade-off, as in Redis:
-//
-//	always    fsync before every reply. Nothing acknowledged is lost, but it is slow.
-//	everysec  fsync once a second in the background. At most ~1s is lost on power failure.
-//	no        never fsync; the OS flushes when it chooses.
+// The sync policy controls when the server requests a disk sync.
+// A process crash and a power loss have different durability implications.
 package aof
 
 import (
@@ -70,21 +65,15 @@ func Open(path string, policy FsyncPolicy) (*AOF, error) {
 	return a, nil
 }
 
-// Append adds RESP-encoded commands to the in-memory buffer. They are not
-// written to the file until Flush.
+// Append buffers small commands. Large writes can go straight to the file.
 func (a *AOF) Append(cmds []byte) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.w.Write(cmds) // errors are sticky and reported by Flush
 }
 
-// Flush writes buffered commands to the file, and fsyncs too under the
-// "always" policy. The server calls it before sending replies, so a client is
-// never told "OK" for a write that hasn't at least reached the OS.
-//
-// This is a group commit. The server calls Flush once per batch of pipelined
-// commands, and whichever client flushes first also writes out commands
-// buffered by other clients, so one system call can cover many writes.
+// Flush drains the shared buffer, including writes from other clients.
+// Under the always policy, draining a nonempty buffer also triggers a sync.
 func (a *AOF) Flush() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
